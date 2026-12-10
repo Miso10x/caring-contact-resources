@@ -138,3 +138,40 @@ def test_migrations_run_once_so_staff_choices_stick(client):
     assert "mom2mom" not in {a["id"] for a in data["available"]}
     trevor = {r["id"]: r["data"] for r in data["resources"]}["lgbtq-the-trevor-project"]
     assert trevor["website"] == ""
+
+
+def test_link_with_the_volunteer_password_signs_in_and_drops_it_from_the_address(client):
+    r = client.get("/?pw=vol-pass")
+    assert r.status_code == 302 and r.headers["Location"] == "/"
+    assert client.get("/api/me").get_json()["role"] == "volunteer"
+    assert client.get("/").status_code == 200
+
+
+def test_link_also_works_on_the_sign_in_page_and_keeps_other_parts_of_the_address(client):
+    assert client.get("/login?pw=vol-pass").headers["Location"] == "/"
+    client.post("/logout")
+    assert client.get("/?q=housing&pw=vol-pass").headers["Location"] == "/?q=housing"
+
+
+def test_link_never_accepts_the_staff_password(client):
+    assert client.get("/?pw=staff-pass").status_code == 403
+    assert client.get("/api/data").status_code == 401
+
+
+def test_wrong_password_in_a_link_is_refused_and_counts_toward_the_lockout(client):
+    for _ in range(5):
+        assert client.get("/?pw=nope").status_code == 401
+    assert client.get("/?pw=vol-pass").status_code == 429
+    assert client.get("/api/data").status_code == 401
+
+
+def test_link_does_not_sign_staff_out_or_work_on_the_api(client):
+    login(client, "staff-pass")
+    assert client.get("/?pw=vol-pass").headers["Location"] == "/"
+    assert client.get("/api/me").get_json()["role"] == "admin"
+    client.post("/logout")
+    assert client.get("/api/data?pw=vol-pass").status_code == 401
+
+
+def test_pages_tell_the_browser_not_to_pass_the_address_on(client):
+    assert client.get("/login").headers["Referrer-Policy"] == "no-referrer"
