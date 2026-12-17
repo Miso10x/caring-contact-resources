@@ -11,6 +11,7 @@ import os
 import re
 import time
 from datetime import timedelta
+from urllib.parse import urlencode
 
 from flask import Flask, jsonify, redirect, render_template_string, request, send_from_directory, session
 
@@ -66,8 +67,55 @@ def role():
     return session.get("role")
 
 
+LINK_PARAM = "pw"
+
+
+def _without_link_password():
+    """The address the visitor asked for, minus the password, so it never stays in the address bar."""
+    rest = [(k, v) for k, v in request.args.items(multi=True) if k != LINK_PARAM]
+    path = "/" if request.path == "/login" else request.path
+    return path + ("?" + urlencode(rest) if rest else "")
+
+
+def sign_in_from_link():
+    """Let a link carry the volunteer password (?pw=...), so the Hub link opens the tool directly.
+
+    Only the volunteer password works this way. The staff password must be typed, never put in a link.
+    """
+    given = request.args.get(LINK_PARAM)
+    if given is None or request.method != "GET" or request.path.startswith("/api/"):
+        return None
+    if role() in ("admin", "volunteer"):
+        return redirect(_without_link_password())
+    ip = client_ip()
+    if locked_out(ip):
+        return render_template_string(LOGIN_PAGE, error="Too many wrong tries. Wait 15 minutes, then try again."), 429
+    who = check_password(given)
+    if who == "volunteer":
+        _failures.pop(ip, None)
+        session.clear()
+        session.permanent = True
+        session["role"] = "volunteer"
+        return redirect(_without_link_password())
+    if who == "admin":
+        return render_template_string(LOGIN_PAGE, error="The staff password can't be used in a link. Type it here."), 403
+    count, since = _failures.get(ip, (0, time.time()))
+    _failures[ip] = (count + 1, since)
+    return render_template_string(LOGIN_PAGE, error="The password in that link isn't right. Type it here, or ask Caring Contact staff."), 401
+
+
+@app.after_request
+def keep_addresses_private(resp):
+    # Stops the browser from passing this site's address (which may briefly hold ?pw=) to any site a volunteer clicks through to.
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    return resp
+
+
 @app.before_request
 def require_login():
+    from_link = sign_in_from_link()
+    if from_link is not None:
+        return from_link
     if request.path in ("/login", "/healthz", "/favicon.svg", "/favicon.ico"):
         return None
     if role() in ("admin", "volunteer"):

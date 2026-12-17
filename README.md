@@ -18,6 +18,19 @@ There are two shared passwords, both stored as Disco environment variables and n
 
 Every route except `/login` and `/healthz` needs one of the passwords. After 5 wrong tries, an address is locked out for 15 minutes. If neither password is set, nobody can sign in.
 
+### Signing in from a link
+
+Caring Contact asked (Dec 2026) for the volunteer password to work in a link, so the link on their Listener Hub opens the tool without a sign-in screen:
+
+```
+https://<site address>/?pw=<volunteer password>
+```
+
+- Only the **volunteer** password works in a link. The staff password is refused there and must be typed.
+- After signing in, the site sends the browser on to the same page without `?pw=`, so the password does not stay in the address bar or in bookmarks.
+- A wrong password in a link counts toward the 5-try lockout.
+- Anyone who can see the link can open the tool, so the link belongs only on pages that are themselves behind a sign-in. Changing `VOLUNTEER_PASSWORD` means updating the link too.
+
 ## Staff assistant
 
 The Manage panel (staff password only) has an "Ask Claude to make a change" box. Staff type a change in plain words and Claude makes it through five tools in `chat.py` that can only search, read, save and delete this site's own records (resources, categories, notices, page text, the "Available to add" list). It has no web access and cannot touch the code, the layout, the passwords or anything outside the database.
