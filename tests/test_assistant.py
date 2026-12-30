@@ -179,3 +179,28 @@ def test_backup_is_staff_only_and_restores_into_a_new_site(client, tmp_path, mon
     store.migrate()
     fresh = store.export()
     assert fresh == data
+
+
+def test_claudes_private_thinking_is_not_kept(client, monkeypatch):
+    login(client, "staff-pass")
+    thinking = SimpleNamespace(type="thinking", model_dump=lambda **k: {"type": "thinking", "thinking": "", "signature": "x"})
+    fake = FakeClaude([thinking, use("a", "get_item", {"collection": "categories", "id": "grief"})],
+                      [thinking, text("Which one?")], [text("OK.")])
+    first = ask(client, "change a resource", fake, monkeypatch).get_json()
+    # It goes back while the same request is still being worked on...
+    assert fake.sent[1]["messages"][1]["content"][0]["type"] == "thinking"
+    ask(client, "Grief", fake, monkeypatch, first["chat_id"])
+    # ...and is gone from the next one, with everything else still there.
+    sent = [b["type"] for m in fake.sent[2]["messages"] if isinstance(m["content"], list) for b in m["content"]]
+    assert sent == ["tool_use", "tool_result", "text"]
+
+
+def test_an_answer_cut_off_part_way_is_not_acted_on(client, monkeypatch):
+    login(client, "staff-pass")
+    fake = FakeClaude([text("OK.")])
+    cut = SimpleNamespace(stop_reason="max_tokens", content=[use("a", "delete_item", {"collection": "categories", "id": "grief"})])
+    fake.beta.messages.create = lambda **kw: cut
+    r = ask(client, "do a lot", fake, monkeypatch).get_json()
+    assert r["changes"] == [] and "smaller request" in r["reply"]
+    assert store.get("categories", "grief")
+    assert "tool_use" not in str(store.load_chat(r["chat_id"]))

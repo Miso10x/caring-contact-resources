@@ -15,7 +15,7 @@ import secrets
 
 import store
 
-MODEL = os.environ.get("ASSISTANT_MODEL", "claude-opus-5-5")
+MODEL = os.environ.get("ASSISTANT_MODEL", "claude-sonnet-5-6")
 MAX_STEPS = 15  # model calls per staff message
 MAX_MESSAGE_CHARS = 4000
 MAX_DOC_CHARS = 20000
@@ -221,12 +221,19 @@ def _dump(content):
     return [b.model_dump(mode="json", exclude_none=True) for b in content]
 
 
+def _without_thinking(messages):
+    """The chat as it is kept: Claude's private thinking is only good for the message it was written for."""
+    return [{**m, "content": [b for b in m["content"] if b.get("type") not in ("thinking", "redacted_thinking")]}
+            if m["role"] == "assistant" else m for m in messages]
+
+
 def converse(chat_id, text, client=None):
     """Handle one staff message. Returns dict(chat_id, reply, changes, batch)."""
     client = client or _client()
     messages = (store.load_chat(chat_id) if chat_id else None) or []
     if not chat_id or not messages:
         chat_id = secrets.token_urlsafe(16)
+    messages = _without_thinking(messages)
     messages.append({"role": "user", "content": text[:MAX_MESSAGE_CHARS]})
     batch = secrets.token_urlsafe(12)
     changes, reply = [], ""
@@ -239,6 +246,10 @@ def converse(chat_id, text, client=None):
                 raise
             # Changes already made stay listed (and undoable) even if a later step fails.
             reply = "I made the changes below, then lost my connection before I could finish. Check them, and undo if needed."
+            break
+        if resp.stop_reason == "max_tokens":  # half an answer can't be acted on, or kept
+            reply = "That was too much for one message, so I stopped part-way. Check any changes below, and try a smaller request."
+            messages.append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
             break
         messages.append({"role": "assistant", "content": _dump(resp.content)})
         if resp.stop_reason == "refusal":
@@ -259,5 +270,5 @@ def converse(chat_id, text, client=None):
     else:
         reply = (reply + "\n\n" if reply else "") + "I stopped because this request needed too many steps. Check the changes below, and try a smaller request."
 
-    store.save_chat(chat_id, messages)
+    store.save_chat(chat_id, _without_thinking(messages))
     return {"chat_id": chat_id, "reply": reply or "Done.", "changes": changes, "batch": batch if changes else None}
