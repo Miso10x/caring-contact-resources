@@ -14,8 +14,9 @@ import re
 import secrets
 
 import store
+import claude_models
 
-MODEL = os.environ.get("ASSISTANT_MODEL", "claude-sonnet-5-6")
+MODEL = os.environ.get("ASSISTANT_MODEL", claude_models.WRITING)
 MAX_STEPS = 15  # model calls per staff message
 MAX_MESSAGE_CHARS = 4000
 MAX_DOC_CHARS = 20000
